@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Endless Multi-Terrain Simulator (Direct Hotkey Gear Fix)</title>
+    <style>
+        * { box-sizing: border-box; user-select: none; }
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            background: #0a0c10; color: #fff;
+            font-family: 'Segoe UI', sans-serif;
+        }
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(5, 5, 10, 0.85); z-index: 10;
+        }
+        .menu-card {
+            background: rgba(20, 24, 35, 0.95); border: 2px solid #00ffaa; border-radius: 12px;
+            padding: 30px; width: 90%; max-width: 500px; text-align: center;
+            box-shadow: 0 0 25px rgba(0, 255, 170, 0.3);
+        }
+        h1 { margin: 0 0 5px 0; color: #00ffaa; letter-spacing: 2px; font-size: 2.2rem; text-transform: uppercase; }
+        .label { font-size: 0.85rem; color: #00f0ff; text-transform: uppercase; margin: 18px 0 6px 0; letter-spacing: 1px; font-weight: bold; }
+        .selector { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+        button.opt {
+            background: #151922; border: 1px solid #444; color: #ccc; padding: 12px 5px;
+            border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.85rem; transition: all 0.2s;
+        }
+        button.opt:hover { border-color: #00ffaa; color: #fff; }
+        button.opt.active { background: #00ffaa; color: #000; border-color: #00ffaa; box-shadow: 0 0 12px rgba(0,255,170,0.4); }
+        #start-btn {
+            background: #00f0ff; color: #000; border: none; width: 100%; padding: 15px;
+            font-size: 1.2rem; font-weight: bold; border-radius: 6px; margin-top: 25px;
+            cursor: pointer; text-transform: uppercase; letter-spacing: 2px; box-shadow: 0 0 15px rgba(0, 240, 255, 0.4);
+        }
+        #hud {
+            position: absolute; top: 20px; left: 20px; font-family: monospace;
+            background: rgba(0,0,0,0.85); padding: 15px; border-left: 4px solid #00ffaa;
+            border-radius: 4px; font-size: 1.1rem; pointer-events: none; display: none; line-height: 1.5;
+            min-width: 240px; z-index: 5;
+        }
+        .val { color: #00ffaa; font-weight: bold; }
+        #surface-val { font-weight: bold; text-transform: uppercase; }
+        #drift-alert { color: #ff0055; font-weight: bold; display: none; text-shadow: 0 0 8px rgba(255,0,85,0.6); }
+        
+        /* Animated Gear Shift Box */
+        #shifter-display {
+            position: absolute; bottom: 20px; right: 20px;
+            width: 140px; height: 160px; background: rgba(15, 18, 25, 0.9);
+            border: 2px solid #444; border-radius: 8px; display: none; z-index: 5;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); padding: 10px;
+        }
+        .shifter-gate {
+            position: relative; width: 100%; height: 100%;
+            border-radius: 4px; background: #0b0c10;
+        }
+        .gate-line {
+            position: absolute; background: #333;
+        }
+        .gate-node {
+            position: absolute; width: 20px; height: 20px; line-height: 20px;
+            text-align: center; color: #555; font-size: 0.75rem; font-weight: bold;
+            transform: translate(-50%, -50%); transition: color 0.1s;
+        }
+        .gate-node.active { color: #00ffaa; text-shadow: 0 0 8px #00ffaa; font-size: 0.95rem; }
+        #shifter-knob {
+            position: absolute; width: 14px; height: 14px; background: #ffaa00;
+            border-radius: 50%; transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px #ffaa00; transition: left 0.12s ease-out, top 0.12s ease-out;
+            z-index: 6;
+        }
+        #instructions {
+            position: absolute; bottom: 20px; left: 20px; color: #bbb;
+            font-size: 0.85rem; background: rgba(0,0,0,0.7); padding: 10px; border-radius: 4px; display: none;
+            border: 1px solid #444; line-height: 1.4; pointer-events: none;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="menu-card">
+            <h1>INFINITE DRAG 3D</h1>
+            <p style="color: #aaa; margin: 0 0 20px 0; font-size: 0.95rem;">Endless Terrain & Instant Gear Shifting</p>
+            
+            <div class="label">Select Vehicle</div>
+            <div class="selector">
+                <button class="opt active" data-type="car" data-idx="0">Bugatti Chiron</button>
+                <button class="opt" data-type="car" data-idx="1">Porsche 911 GT3</button>
+                <button class="opt" data-type="car" data-idx="2">Ferrari SF90</button>
+            </div>
+
+            <button id="start-btn">Start Endless Race</button>
+        </div>
+    </div>
+
+    <div id="hud">
+        VEHICLE: <span id="hud-name" class="val">Chiron</span><br>
+        SURFACE: <span id="surface-val">Hard Surface</span><br>
+        POS: <span id="hud-pos" class="val">1/4</span><br>
+        SPEED: <span id="hud-spd" class="val">0</span> km/h<br>
+        DISTANCE: <span id="hud-dist" class="val">0</span>m<br>
+        <span id="drift-alert">SLIPPING & DRIFTING</span>
+    </div>
+
+    <div id="shifter-display">
+        <div class="shifter-gate">
+            <div class="gate-line" style="top:25%; left:15%; width:70%; height:2px;"></div>
+            <div class="gate-line" style="top:75%; left:15%; width:70%; height:2px;"></div>
+            <div class="gate-line" style="top:25%; left:15%; width:2px; height:50%;"></div>
+            <div class="gate-line" style="top:25%; left:50%; width:2px; height:50%;"></div>
+            <div class="gate-line" style="top:25%; left:85%; width:2px; height:50%;"></div>
+            
+            <div id="node-R" class="gate-node" style="left:15%; top:20%;">R</div>
+            <div id="node-1" class="gate-node" style="left:50%; top:20%;">1</div>
+            <div id="node-3" class="gate-node" style="left:85%; top:20%;">3</div>
+            <div id="node-5" class="gate-node" style="left:85%; top:80%;">5</div>
+            <div id="node-2" class="gate-node" style="left:50%; top:80%;">2</div>
+            <div id="node-4" class="gate-node" style="left:15%; top:80%;">4</div>
+            <div id="node-N" class="gate-node" style="left:50%; top:50%;">N</div>
+
+            <div id="shifter-knob" style="left:50%; top:20%;"></div>
+        </div>
+    </div>
+
+    <div id="instructions">
+        <b>Driving Controls:</b> W (Gas) | S (Brake) | A/D (Steer) | Hold <b>D</b> while turning to Drift<br>
+        <b>Transmission Shift:</b> Press hotkeys <b>1, 2, 3, 4, 5</b> or <b>R</b> directly to instantly swap gears!
+    </div>
+
+    <script>
+        const CAR_PRESETS = [
+            { name: "Bugatti Chiron", color: 0x0044cc, baseMaxSpd: 2.8, baseAccel: 0.032, baseTurn: 0.024 },
+            { name: "Porsche 911 GT3 RS", color: 0xcc4400, baseMaxSpd: 2.1, baseAccel: 0.040, baseTurn: 0.046 },
+            { name: "Ferrari SF90 Stradale", color: 0xcc0000, baseMaxSpd: 2.3, baseAccel: 0.046, baseTurn: 0.036 }
+        ];
+
+        const SURFACES = {
+            HARD: { name: "Hard Surface (Asphalt)", color: 0x00ffaa, maxSpdMod: 1.0, accelMod: 1.0, turnMod: 1.0, driftSlide: 0.90 },
+            SOFT: { name: "Soft Surface (Dirt)", color: 0xffaa00, maxSpdMod: 0.76, accelMod: 0.85, turnMod: 1.2, driftSlide: 0.95 },
+            OFFROAD: { name: "Off-Road (Sand)", color: 0xff3355, maxSpdMod: 0.46, accelMod: 0.55, turnMod: 0.7, driftSlide: 0.98 }
+        };
+
+        const GEAR_RATIOS = { 'R': -0.25, 'N': 0.0, '1': 0.22, '2': 0.45, '3': 0.68, '4': 0.88, '5': 1.00 };
+
+        const SHIFTER_POSITIONS = {
+            'R': { x: '15%', y: '20%' },
+            '1': { x: '50%', y: '20%' },
+            '3': { x: '85%', y: '20%' },
+            'N': { x: '50%', y: '50%' },
+            '4': { x: '15%', y: '80%' },
+            '2': { x: '50%', y: '80%' },
+            '5': { x: '85%', y: '80%' }
+        };
+
+        let scene, camera, renderer;
+        let pCar, aiCars = [];
+        let keys = {};
+        let selectedCarIdx = 0;
+        let simRunning = false;
+
+        let activeTrackSegments = [];
+        const SEGMENT_LENGTH = 150; 
+        const TOTAL_VISIBLE_SEGMENTS = 5;
+
+        document.querySelectorAll('.selector button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                selectedCarIdx = parseInt(btn.dataset.idx);
+            });
+        });
+
+        document.getElementById('start-btn').addEventListener('click', () => {
+            document.getElementById('ui-layer').style.display = 'none';
+            document.getElementById('hud').style.display = 'block';
+            document.getElementById('shifter-display').style.display = 'block';
+            document.getElementById('instructions').style.display = 'block';
+            document.getElementById('hud-name').innerText = CAR_PRESETS[selectedCarIdx].name;
+            initEngine();
+        });
+
+        window.addEventListener('keydown', e => {
+            let key = e.key.toUpperCase();
+            keys[e.key.toLowerCase()] = true;
+
+            // Direct Key Input Fix: Detects clean, individual key taps without needing 'Shift' combos
+            if (simRunning && !pCar.isAI) {
+                if (['1', '2', '3', '4', '5', 'R'].includes(key)) {
+                    pCar.setGear(key);
+                }
+            }
+        });
+        window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+        class SimulationVehicle {
+            constructor(preset, isAI = false, startPos) {
+                this.name = preset.name;
+                this.isAI = isAI;
+                this.baseMaxSpd = preset.baseMaxSpd;
+                this.baseAccel = preset.baseAccel;
+                this.baseTurn = preset.baseTurn;
+                
+                this.speed = 0;
+                this.driftAngle = 0;
+                this.isDrifting = false;
+                this.currentSurface = SURFACES.HARD;
+                this.currentGear = '1';
+                if(this.isAI) this.currentGear = '5'; 
+
+                this.mesh = new THREE.Group();
+                
+                const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 4.4), new THREE.MeshStandardMaterial({ color: preset.color, roughness: 0.1, metalness: 0.5 }));
+                bodyMesh.position.y = 0.4;
+                
+                const cabMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 2.2), new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.05 }));
+                cabMesh.position.set(0, 0.8, 0.2);
+                
+                this.mesh.add(bodyMesh, cabMesh);
+                scene.add(this.mesh);
+                this.mesh.position.copy(startPos);
+            }
+
+            setGear(gearStr) {
+                this.currentGear = gearStr;
+                
+                // Animate HTML Shifter UI components instantly
+                document.querySelectorAll('.gate-node').forEach(n => n.classList.remove('active'));
+                const activeNode = document.getElementById(`node-${gearStr}`);
+                if (activeNode) activeNode.classList.add('active');
+
+                const knob = document.getElementById('shifter-knob');
+                const pos = SHIFTER_POSITIONS[gearStr];
+                knob.style.left = pos.x;
+                knob.style.top = pos.y;
+            }
+
+            physicsUpdate() {
+                this.determineSurface();
+
+                let activeMaxSpd = this.baseMaxSpd * this.currentSurface.maxSpdMod;
+                let activeAccel = this.baseAccel * this.currentSurface.accelMod;
+                let activeTurn = this.baseTurn * this.currentSurface.turnMod;
+                let gearRatio = GEAR_RATIOS[this.currentGear];
+
+                if (!this.isAI) {
+                    let targetGearSpeed = activeMaxSpd * gearRatio;
+
+                    if (this.currentGear === 'R') {
+                        if (keys['w'] || keys['arrowup']) this.speed = Math.max(this.speed - activeAccel * 0.5, targetGearSpeed);
+                        else this.speed *= 0.95;
+                    } else {
+                        if (keys['w'] || keys['arrowup']) {
+                            if (this.speed < targetGearSpeed) this.speed = Math.min(this.speed + activeAccel, targetGearSpeed);
+                            else this.speed *= 0.98; 
+                        } else {
+                            this.speed *= 0.97;
+                        }
+                    }
+
+                    if (keys['s'] || keys['arrowdown']) {
+                        this.speed = this.speed > 0 ? Math.max(0, this.speed - activeAccel * 1.4) : Math.min(0, this.speed + activeAccel * 1.4);
+                    }
+
+                    let turning = false, steerInput = 0;
+                    if (keys['a'] || keys['arrowleft']) { steerInput = 1; turning = true; }
+                    if (keys['d'] || keys['arrowright']) { steerInput = -1; turning = true; }
+
+                    if (keys['d'] && turning && Math.abs(this.speed) > 0.3) {
+                        this.isDrifting = true;
+                        this.driftAngle += steerInput * activeTurn * 1.5;
+                        this.driftAngle = Math.max(Math.min(this.driftAngle, 0.8), -0.8);
+                        this.mesh.rotation.y += steerInput * activeTurn * 0.5;
+                    } else {
+                        this.isDrifting = false;
+                        this.driftAngle *= this.currentSurface.driftSlide;
+                        if (turning) this.mesh.rotation.y += steerInput * activeTurn * (0.6 + (Math.abs(this.speed) / activeMaxSpd) * 0.4);
+                    }
+
+                    this.mesh.position.x = Math.max(Math.min(this.mesh.position.x, 28), -28);
+
+                    let travelAngle = this.mesh.rotation.y + this.driftAngle;
+                    this.mesh.position.x += Math.sin(travelAngle) * this.speed;
+                    this.mesh.position.z += Math.cos(travelAngle) * this.speed;
+                } else {
+                    if (this.speed < activeMaxSpd * 0.85) this.speed += activeAccel;
+                    this.mesh.position.z += this.speed;
+                }
+            }
+
+            determineSurface() {
+                let relativeZ = (this.mesh.position.z % 450 + 450) % 450;
+                if (relativeZ < 150) this.currentSurface = SURFACES.HARD;
+                else if (relativeZ >= 150 && relativeZ < 300) this.currentSurface = SURFACES.SOFT;
+                else this.currentSurface = SURFACES.OFFROAD;
+            }
+        }
+
+        function buildTrackSegment(zPos) {
+            const laneWidth = 60;
+            const container = new THREE.Group();
+            container.position.z = zPos;
+
+            let index = Math.round(zPos / SEGMENT_LENGTH) % 3;
+            index = (index + 3) % 3;
+
+            let colorHex = 0x242528; 
+            if (index === 1) colorHex = 0x5c4033; 
+            else if (index === 2) colorHex = 0xddcc99; 
+
+            const geo = new THREE.PlaneGeometry(laneWidth, SEGMENT_LENGTH);
+            const mat = new THREE.MeshStandardMaterial({ 
+                color: colorHex, 
+                roughness: index === 0 ? 0.7 : 0.95 
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.rotation.x = -Math.PI / 2;
+            mesh.position.z = SEGMENT_LENGTH / 2;
+            container.add(mesh);
+
+            const lineGeo = new THREE.BoxGeometry(laneWidth, 0.1, 1);
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const indicator = new THREE.Mesh(lineGeo, lineMat);
+            indicator.position.set(0, 0.02, 0);
+            container.add(indicator);
+
+            scene.add(container);
+            return { obj: container, z: zPos };
+        }
+
+        function initEngine() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xaaccff);
+            scene.fog = new THREE.FogExp2(0xaaccff, 0.003);
+
+            camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+            const sun = new THREE.DirectionalLight(0xfffaed, 1.0);
+            sun.position.set(200, 400, 100);
+            scene.add(sun);
+
+            const terrainGeo = new THREE.PlaneGeometry(3000, 3000);
+            const terrainMat = new THREE.MeshStandardMaterial({ color: 0x3d7a3d, roughness: 0.9 });
+            const terrain = new THREE.Mesh(terrainGeo, terrainMat);
+            terrain.rotation.x = -Math.PI / 2;
+            terrain.position.y = -0.05;
+            scene.add(terrain);
+
+            for (let i = -1; i < TOTAL_VISIBLE_SEGMENTS; i++) {
+                activeTrackSegments.push(buildTrackSegment(i * SEGMENT_LENGTH));
+            }
+
+            pCar = new SimulationVehicle(CAR_PRESETS[selectedCarIdx], false, new THREE.Vector3(0, 0, 10));
+            pCar.setGear('1');
+
+            aiCars = [
+                new SimulationVehicle(CAR_PRESETS[1], true, new THREE.Vector3(-18, 0, 5)),
+                new SimulationVehicle(CAR_PRESETS[2], true, new THREE.Vector3(18, 0, 15))
+            ];
+
+            simRunning = true;
+            animateLoop();
+        }
+
+        function animateLoop() {
+            if (!simRunning) return;
+            requestAnimationFrame(animateLoop);
+
+            pCar.physicsUpdate();
+            aiCars.forEach(ai => ai.physicsUpdate());
+
+            let playerZ = pCar.mesh.position.z;
+            activeTrackSegments.forEach(seg => {
+                if (playerZ - seg.z > SEGMENT_LENGTH) {
+                    let furthestZ = Math.max(...activeTrackSegments.map(s => s.z));
+                    seg.z = furthestZ + SEGMENT_LENGTH;
+                    seg.obj.position.z = seg.z;
+
+                    let index = Math.round(seg.z / SEGMENT_LENGTH) % 3;
+                    index = (index + 3) % 3;
+                    let targetColor = 0x242528;
+                    if(index === 1) targetColor = 0x5c4033;
+                    if(index === 2) targetColor = 0xddcc99;
+                    seg.obj.children[0].material.color.setHex(targetColor);
+                }
+            });
+
+            const relativeCamOffset = new THREE.Vector3(0, 4.0, -9.5);
+            const camPos = relativeCamOffset.applyMatrix4(pCar.mesh.matrixWorld);
+            camera.position.lerp(camPos, 0.08);
+            camera.lookAt(pCar.mesh.position.clone().add(new THREE.Vector3(0, 0.6, 2)));
+
+            let rank = 1;
+            aiCars.forEach(ai => { if (ai.mesh.position.z > pCar.mesh.position.z) rank++; });
+
+            const txtColor = "#" + pCar.currentSurface.color.toString(16).padStart(6, '0');
+            document.getElementById('surface-val').innerText = pCar.currentSurface.name;
+            document.getElementById('surface-val').style.color = txtColor;
+            document.getElementById('hud-pos').innerText = `${rank}/3`;
+            document.getElementById('hud-spd').innerText = Math.round(Math.abs(pCar.speed) * 160);
+            document.getElementById('hud-dist').innerText = Math.round(pCar.mesh.position.z);
+            document.getElementById('drift-alert').style.display = pCar.isDrifting ? 'inline' : 'none';
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
